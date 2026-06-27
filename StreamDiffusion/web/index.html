@@ -5,75 +5,421 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>StreamDiffusion — Live Webcam</title>
 <style>
-  :root { color-scheme: dark; }
-  body {
-    margin: 0; font-family: system-ui, sans-serif; background: #0d0f14; color: #e7e9ee;
-    display: flex; flex-direction: column; align-items: center; padding: 24px;
+  :root {
+    color-scheme: dark;
+    --bg: #070708;
+    --panel: #101013;
+    --line: rgba(255, 255, 255, .08);
+    --text: #ececee;
+    --muted: rgba(255, 255, 255, .50);
+    --accent: #7c8cff;
+    --nvidia-green: #76b900;
+    --live: #46e0a0;
+    --danger: #e60000;
   }
-  h1 { font-size: 20px; font-weight: 600; margin: 0 0 16px; letter-spacing: .3px; }
-  .views { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
-  .view { position: relative; }
-  .view canvas, .view img {
-    width: 512px; height: 512px; max-width: 90vw; max-height: 90vw;
-    border-radius: 12px; background: #1a1d26; object-fit: cover; display: block;
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+  .topbar {
+    display: none;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1;
+    color: var(--muted);
+  }
+  .mark {
+    width: 9px;
+    height: 9px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 14px var(--accent);
+  }
+  h1 {
+    margin: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: .02em;
+    line-height: 1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #status {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .views {
+    width: 100vw;
+    height: 100dvh;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px;
+    padding: 8px;
+  }
+  .view {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
+  }
+  .view video,
+  .view img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+    background: var(--panel);
+  }
+  #cam { transform: scaleX(-1); }
+  #out {
+    opacity: 0;
+    transition: opacity .28s ease;
+  }
+  #out.is-visible { opacity: 1; }
+  #in { display: none; }
+  .tag,
+  .fps {
+    position: absolute;
+    z-index: 3;
+    border: 1px solid rgba(255, 255, 255, .10);
+    border-radius: 999px;
+    background: rgba(8, 8, 10, .42);
+    backdrop-filter: blur(16px) saturate(1.25);
+    color: rgba(255, 255, 255, .82);
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: .09em;
+    line-height: 1;
+    text-transform: uppercase;
   }
   .tag {
-    position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.55);
-    padding: 3px 9px; border-radius: 6px; font-size: 12px; letter-spacing: .5px;
+    top: 14px;
+    left: 14px;
+    padding: 7px 11px;
   }
-  .fps { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,.55);
-    padding: 3px 9px; border-radius: 6px; font-size: 12px; color: #7CFC9B; }
+  .fps {
+    top: 14px;
+    right: 14px;
+    padding: 7px 10px;
+    color: var(--live);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .empty {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: center;
+  }
+  body.is-running .input-view .empty { display: none; }
   .controls {
-    display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
-    margin-top: 18px; width: 100%; max-width: 1040px; justify-content: center;
+    position: fixed;
+    left: 50vw;
+    bottom: 54px;
+    z-index: 40;
+    width: min(860px, calc(100vw - 56px));
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, .14);
+    border-radius: 14px;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .08)),
+      rgba(15, 16, 18, .62);
+    box-shadow:
+      0 18px 46px -24px rgba(0, 0, 0, .92),
+      inset 0 1px 0 rgba(255, 255, 255, .18);
+    backdrop-filter: blur(22px) saturate(1.35);
+    cursor: grab;
+    user-select: none;
+    transform: translateX(-50%);
+    transform-origin: center;
+    opacity: 0;
+    scale: .94;
+    animation: panel-pop .46s cubic-bezier(.2, .8, .2, 1) .12s forwards;
+    touch-action: none;
+  }
+  .controls.is-dragging {
+    cursor: grabbing;
+    transition: none;
+  }
+  .drag-handle {
+    width: 28px;
+    min-width: 28px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: rgba(255, 255, 255, .76);
+    cursor: grab;
+  }
+  .drag-handle:active { cursor: grabbing; }
+  .drag-handle svg {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
+  }
+  .prompt-wrap {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    height: 38px;
+    padding: 0 2px;
   }
   input[type=text], select, button {
-    font-size: 15px; padding: 10px 12px; border-radius: 8px; border: 1px solid #2a2f3a;
-    background: #161a22; color: #e7e9ee;
+    height: 38px;
+    border: 1px solid rgba(255, 255, 255, .10);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .05);
+    color: var(--text);
+    font: 600 14px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
   }
-  input[type=text] { flex: 1 1 420px; min-width: 240px; }
-  button { cursor: pointer; background: #2563eb; border-color: #2563eb; font-weight: 600; }
-  button.stop { background: #b91c1c; border-color: #b91c1c; }
-  #status { margin-top: 12px; font-size: 13px; color: #9aa3b2; min-height: 18px; }
-  label { font-size: 13px; color: #9aa3b2; }
+  input[type=text] {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    outline: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+  input[type=text]::placeholder { color: rgba(255, 255, 255, .52); }
+  label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  select {
+    min-width: 138px;
+    padding: 0 28px 0 10px;
+    font-size: 13px;
+  }
+  button {
+    min-width: 64px;
+    padding: 0 13px;
+    cursor: pointer;
+    border-color: transparent;
+    background: var(--nvidia-green);
+    color: #071006;
+    font-size: 13px;
+  }
+  button.stop {
+    background: var(--danger);
+    color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22);
+  }
+  button.secondary {
+    border-color: rgba(255, 255, 255, .12);
+    background: rgba(255, 255, 255, .08);
+    color: var(--text);
+  }
+  button.secondary:disabled {
+    cursor: not-allowed;
+    opacity: .58;
+  }
+  button.drag-handle {
+    width: 28px;
+    min-width: 28px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: rgba(255, 255, 255, .76);
+  }
+  @keyframes panel-pop {
+    0% {
+      opacity: 0;
+      scale: .94;
+      filter: blur(8px);
+    }
+    68% {
+      opacity: 1;
+      scale: 1.018;
+      filter: blur(0);
+    }
+    100% {
+      opacity: 1;
+      scale: 1;
+      filter: blur(0);
+    }
+  }
+  .countdown {
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    color: rgba(255, 255, 255, .95);
+    font: 760 clamp(88px, 18vw, 220px)/1 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    opacity: 0;
+    text-shadow: 0 18px 60px rgba(0, 0, 0, .70);
+  }
+  .countdown.is-visible {
+    opacity: 1;
+  }
+  .countdown.pulse {
+    animation: countdown-pulse .72s cubic-bezier(.2, .8, .2, 1);
+  }
+  body.capture-flash::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    pointer-events: none;
+    background: rgba(255, 255, 255, .22);
+    animation: capture-flash .42s ease-out forwards;
+  }
+  @keyframes countdown-pulse {
+    0% { opacity: 0; scale: .82; filter: blur(10px); }
+    22% { opacity: 1; scale: 1.04; filter: blur(0); }
+    100% { opacity: 0; scale: .96; filter: blur(0); }
+  }
+  @keyframes capture-flash {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .controls {
+      opacity: 1;
+      scale: 1;
+      animation: none;
+    }
+    .countdown.pulse,
+    body.capture-flash::after {
+      animation: none;
+    }
+  }
+  @media (max-width: 900px) {
+    .views {
+      grid-template-columns: 1fr;
+      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .controls {
+      bottom: 24px;
+      width: min(520px, calc(100vw - 24px));
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: stretch;
+      gap: 8px;
+      padding: 10px;
+    }
+    input[type=text] { font-size: 13px; }
+    label {
+      grid-column: 1 / -1;
+      justify-content: space-between;
+    }
+    select, button {
+      grid-column: 1 / -1;
+      width: 100%;
+    }
+  }
 </style>
 </head>
 <body>
-  <h1>StreamDiffusion — Real-time Webcam img2img</h1>
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <h1>StreamDiffusion — Real-time Webcam img2img</h1>
+    </div>
+    <div id="status">Click Start and allow camera access.</div>
+  </header>
 
   <div class="views">
-    <div class="view">
+    <div class="view input-view">
       <span class="tag">INPUT</span>
+      <video id="cam" autoplay playsinline muted></video>
       <canvas id="in" width="512" height="512"></canvas>
+      <div class="empty">Camera preview</div>
     </div>
-    <div class="view">
+    <div class="view output-view">
       <span class="tag">OUTPUT</span>
       <span class="fps" id="fps">– FPS</span>
       <img id="out" alt="generated output" />
+      <div class="empty" id="output-empty">Generated frame</div>
     </div>
   </div>
 
-  <div class="controls">
-    <input type="text" id="prompt" placeholder="Type your prompt (e.g. wearing a leather jacket, neon city background)" />
+  <div class="controls" id="control-panel">
+    <button class="drag-handle" id="drag-handle" type="button" aria-label="Move prompt box">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="9" cy="7" r="1.35" />
+        <circle cx="15" cy="7" r="1.35" />
+        <circle cx="9" cy="12" r="1.35" />
+        <circle cx="15" cy="12" r="1.35" />
+        <circle cx="9" cy="17" r="1.35" />
+        <circle cx="15" cy="17" r="1.35" />
+      </svg>
+    </button>
+    <div class="prompt-wrap">
+      <input type="text" id="prompt" placeholder="type live transform..." />
+    </div>
     <label>Style:
       <select id="style"></select>
     </label>
+    <button id="capture" class="secondary" type="button">Capture</button>
     <button id="toggle">Start</button>
   </div>
-  <div id="status">Click “Start” and allow camera access.</div>
-
-  <video id="cam" autoplay playsinline muted style="display:none"></video>
+  <div class="countdown" id="countdown" aria-live="polite"></div>
 
 <script>
 const video  = document.getElementById('cam');
 const inCanvas = document.getElementById('in');
 const inCtx  = inCanvas.getContext('2d');
 const outImg = document.getElementById('out');
+const outputEmpty = document.getElementById('output-empty');
 const promptEl = document.getElementById('prompt');
 const styleEl  = document.getElementById('style');
 const toggleBtn = document.getElementById('toggle');
+const captureBtn = document.getElementById('capture');
+const controlPanel = document.getElementById('control-panel');
+const dragHandle = document.getElementById('drag-handle');
 const statusEl = document.getElementById('status');
 const fpsEl = document.getElementById('fps');
+const countdownEl = document.getElementById('countdown');
 
 let ws = null, running = false, inFlight = false, stream = null;
 let lastT = performance.now(), fps = 0;
@@ -123,6 +469,8 @@ function connect() {
     if (msg.type === 'status') { statusEl.textContent = msg.message; return; }
     if (msg.type === 'frame') {
       outImg.src = msg.image;
+      outImg.classList.add('is-visible');
+      outputEmpty.style.display = 'none';
       const now = performance.now();
       const dt = now - lastT; lastT = now;
       if (dt > 0) fps = 0.85 * fps + 0.15 * (1000 / dt);
@@ -143,12 +491,14 @@ async function start() {
   video.srcObject = stream;
   await video.play();
   running = true; inFlight = false;
+  document.body.classList.add('is-running');
   toggleBtn.textContent = 'Stop'; toggleBtn.classList.add('stop');
   connect();
 }
 
 function stop() {
   running = false;
+  document.body.classList.remove('is-running');
   toggleBtn.textContent = 'Start'; toggleBtn.classList.remove('stop');
   statusEl.textContent = 'Stopped.';
   if (ws) ws.close();
@@ -156,7 +506,271 @@ function stop() {
 }
 
 toggleBtn.onclick = () => running ? stop() : start();
+captureBtn.onclick = captureSideBySide;
+initDraggablePanel();
 loadStyles();
+
+function initDraggablePanel() {
+  const key = 'streamdiffusion.controlPanelPosition.v2';
+  let drag = null;
+
+  function clamp(left, top) {
+    const rect = controlPanel.getBoundingClientRect();
+    const margin = 12;
+    return {
+      left: Math.min(Math.max(left, margin), window.innerWidth - rect.width - margin),
+      top: Math.min(Math.max(top, margin), window.innerHeight - rect.height - margin),
+    };
+  }
+
+  function place(left, top, save = true) {
+    const pos = clamp(left, top);
+    controlPanel.style.left = pos.left + 'px';
+    controlPanel.style.top = pos.top + 'px';
+    controlPanel.style.transform = 'none';
+    if (save) localStorage.setItem(key, JSON.stringify(pos));
+  }
+
+  function restore() {
+    const raw = localStorage.getItem(key);
+    if (!raw) return;
+    try {
+      const pos = JSON.parse(raw);
+      if (Number.isFinite(pos.left) && Number.isFinite(pos.top)) place(pos.left, pos.top, false);
+    } catch (_) {
+      localStorage.removeItem(key);
+    }
+  }
+
+  function onPointerDown(ev) {
+    const interactive = ev.target.closest('input, select, button:not(.drag-handle)');
+    if (interactive) return;
+    const rect = controlPanel.getBoundingClientRect();
+    drag = {
+      pointerId: ev.pointerId,
+      offsetX: ev.clientX - rect.left,
+      offsetY: ev.clientY - rect.top,
+    };
+    controlPanel.classList.add('is-dragging');
+    controlPanel.setPointerCapture(ev.pointerId);
+  }
+
+  function onPointerMove(ev) {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    ev.preventDefault();
+    place(ev.clientX - drag.offsetX, ev.clientY - drag.offsetY);
+  }
+
+  function onPointerUp(ev) {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    controlPanel.classList.remove('is-dragging');
+    controlPanel.releasePointerCapture(ev.pointerId);
+    drag = null;
+  }
+
+  restore();
+  controlPanel.addEventListener('pointerdown', onPointerDown);
+  controlPanel.addEventListener('pointermove', onPointerMove);
+  controlPanel.addEventListener('pointerup', onPointerUp);
+  controlPanel.addEventListener('pointercancel', onPointerUp);
+  window.addEventListener('resize', () => {
+    const rect = controlPanel.getBoundingClientRect();
+    if (controlPanel.style.transform === 'none') place(rect.left, rect.top);
+  });
+  dragHandle.addEventListener('click', (ev) => ev.preventDefault());
+}
+
+function startPromptTypewriter() {
+  const phrases = [
+    'type live transform...',
+    'make me a rocket-company tech CEO...',
+    'turn me into a cyberpunk movie star...',
+    'make me an astronaut on Mars...',
+    'watercolor anime main character...',
+    'neon villain with dramatic lighting...',
+  ];
+  let phraseIndex = 0;
+  let charIndex = 0;
+  let deleting = false;
+  let timer = null;
+
+  function shouldAnimate() {
+    return document.activeElement !== promptEl && promptEl.value.length === 0;
+  }
+
+  function setPlaceholder(text, showCursor = true) {
+    promptEl.placeholder = showCursor ? text + '|' : text;
+  }
+
+  function tick() {
+    if (!shouldAnimate()) {
+      timer = setTimeout(tick, 260);
+      return;
+    }
+
+    const phrase = phrases[phraseIndex];
+    setPlaceholder(phrase.slice(0, charIndex));
+
+    if (!deleting && charIndex < phrase.length) {
+      charIndex += 1;
+      timer = setTimeout(tick, 46);
+      return;
+    }
+
+    if (!deleting && charIndex === phrase.length) {
+      deleting = true;
+      timer = setTimeout(tick, 1250);
+      return;
+    }
+
+    if (deleting && charIndex > 0) {
+      charIndex -= 1;
+      timer = setTimeout(tick, 22);
+      return;
+    }
+
+    deleting = false;
+    phraseIndex = (phraseIndex + 1) % phrases.length;
+    timer = setTimeout(tick, 260);
+  }
+
+  promptEl.addEventListener('focus', () => {
+    if (timer) clearTimeout(timer);
+    promptEl.placeholder = '';
+  });
+  promptEl.addEventListener('blur', () => {
+    if (!promptEl.value) {
+      charIndex = 0;
+      deleting = false;
+      timer = setTimeout(tick, 180);
+    }
+  });
+
+  tick();
+}
+
+startPromptTypewriter();
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function runCaptureCountdown() {
+  for (const n of [3, 2, 1]) {
+    countdownEl.textContent = n;
+    countdownEl.classList.remove('pulse');
+    void countdownEl.offsetWidth;
+    countdownEl.classList.add('is-visible', 'pulse');
+    await wait(760);
+  }
+  countdownEl.classList.remove('is-visible', 'pulse');
+  countdownEl.textContent = '';
+}
+
+function blobFromCanvas(canvas) {
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+}
+
+function loadOutputImage() {
+  return new Promise((resolve, reject) => {
+    if (!outImg.src) {
+      reject(new Error('No generated frame yet. Start the stream first.'));
+      return;
+    }
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not read the generated frame.'));
+    img.src = outImg.src;
+  });
+}
+
+function buildSideBySideCanvas(outputImage) {
+  captureSquare();
+  const labelH = 44;
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size * 2;
+  canvas.height = size + labelH;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#070708';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(inCanvas, 0, labelH, size, size);
+  ctx.drawImage(outputImage, size, labelH, size, size);
+
+  ctx.fillStyle = 'rgba(0, 0, 0, .72)';
+  ctx.fillRect(0, 0, canvas.width, labelH);
+  ctx.fillStyle = '#ececee';
+  ctx.font = '600 18px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+  ctx.fillText('Input', 20, 28);
+  ctx.fillText('Output', size + 20, 28);
+  return canvas;
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function shareOrDownload(blob) {
+  const filename = `streamdiffusion-capture-${new Date().toISOString().replace(/[:.]/g, '-')}.png`;
+  const file = new File([blob], filename, { type: 'image/png' });
+
+  try {
+    if (navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    }
+  } catch (_) {
+    // Clipboard support varies by browser; sharing/download below is the durable path.
+  }
+
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({
+        files: [file],
+        title: 'StreamDiffusion capture',
+        text: 'Side-by-side StreamDiffusion capture',
+      });
+      statusEl.textContent = 'Capture shared.';
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        statusEl.textContent = 'Share canceled.';
+        return;
+      }
+    }
+  }
+
+  downloadBlob(blob, filename);
+  statusEl.textContent = 'Capture downloaded.';
+}
+
+async function captureSideBySide() {
+  if (!running) {
+    statusEl.textContent = 'Start the stream before capturing.';
+    return;
+  }
+  captureBtn.disabled = true;
+  try {
+    await runCaptureCountdown();
+    const outputImage = await loadOutputImage();
+    const canvas = buildSideBySideCanvas(outputImage);
+    const blob = await blobFromCanvas(canvas);
+    document.body.classList.add('capture-flash');
+    setTimeout(() => document.body.classList.remove('capture-flash'), 460);
+    await shareOrDownload(blob);
+  } catch (err) {
+    statusEl.textContent = err.message || 'Capture failed.';
+  } finally {
+    captureBtn.disabled = false;
+  }
+}
 </script>
 </body>
 </html>
